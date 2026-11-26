@@ -1,61 +1,77 @@
-# Eye-state uplink for the Raspberry Pi
+# Eye monitor for the Raspberry Pi (`eye_monitor.py`)
 
-Runs on the Pi next to the Smart Desk Box. While a **focus session** is running it watches the camera with a
-small YOLO model (`models/eyes.onnx`) and writes the result into the server's `state` / `level`.
-Outside a session the camera is off.
+Part of the desk-environment system in `project-instruction.md` (section 6). It uses the Pi camera and a small YOLO
+model (`models/eyes.onnx`) to see whether the eyes are open or closed, and publishes the result to MQTT
+topic `pi/eyes` once a second. `monitor.py` beeps on `drowsy`; `uploader.py` forwards it to the laptop database
+(`eyes` table).
 
-| Eye label | meaning | `state` | `level` |
-|---|---|---|---|
-| `FOCUS` | eyes open, or closed < 3 s (blinks don't count) | `OK` | 0 |
-| `NO_EYES` | no eyes found for 5 s | `WARNING` | 1 |
-| `SLEEP` | eyes closed 3 s in a row | `NOT OK` | 2 |
+```
+camera ─► eye_monitor.py ──MQTT pi/eyes──► monitor.py (buzzer) / uploader.py ──► laptop server.py
+                ▲
+                └──── MQTT pi/status (NOT OK) → saves snapshots/alert_<time>.jpg
+```
 
-## Set up (on the Pi, 64-bit Raspberry Pi OS)
+## Message on `pi/eyes`
+
+```json
+{"state": "open", "p_closed": 0.0, "perclos": 0.0, "drowsy": false}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `open`, `closed`, or `no_face` (no eyes found) |
+| `p_closed` | share of the detection confidence that is "closed eyes" (0 to 1) |
+| `perclos` | share of frames with closed eyes in the last 30 s (0 until 15 frames are seen) |
+| `drowsy` | `true` when eyes were closed ≥ 1.5 s in a row, **or** `perclos` ≥ 0.25 |
+
+## Set up (on the Pi 5, 64-bit Raspberry Pi OS; Mosquitto already running as in the guide)
 
 ```bash
 git clone https://github.com/wirepecion/iot-pi-eyes.git
 cd iot-pi-eyes
-./setup.sh                 # apt + virtualenv + pip; creates .env     (add --service to start on boot)
-nano .env                  # SERVER_URL=...   DEVICE_TOKEN=...  (same token as the server's .env)
-.venv/bin/python eyes_uplink.py
+./setup.sh                 # apt + virtualenv ~/sensor-env + pip; creates .env     (add --service to start on boot)
+nano .env                  # MQTT_PASS = the password of the MQTT user "pi"
+~/sensor-env/bin/python eye_monitor.py --image some_eye.jpg    # quick model check (guide, step 4)
+~/sensor-env/bin/python eye_monitor.py                         # run it
 ```
 
-Camera source: nothing = Pi camera, `0` = USB webcam 0, or a video file (`.venv/bin/python eyes_uplink.py clip.mp4`).
+Only this program may use the camera: don't run a second copy. If `numpy` errors appear: `pip install "numpy<2"` (already pinned).
+Other sources for testing: `eye_monitor.py 0` (USB webcam) or `eye_monitor.py clip.mp4`.
 
-## How it works
+## Differences from the guide's `eye_monitor.py`
 
-1. Every second: `GET /api/poll?token=…`. A session is running when `until` is not null.
-2. Session starts → open the camera, run the model, apply the 3 s / 5 s rules.
-3. Send `{"state","level"}` to `POST /api/data?token=…` on every label change and as a heartbeat every 5 s
-   (in a background thread, so a slow network never slows the camera).
-4. Session ends → close the camera, stop sending.
-
-If the server can't be reached, it keeps going until the last known `until` passes (Pi clock), so a Wi-Fi blip
-doesn't stop a session. Wrong token or server down: it logs once and keeps retrying.
-
-**Known limit:** the gateway also writes `state` (from the sensors). Whichever POST arrives last wins, so during a
-session the status pill can flicker between the two. A "worst of both" rule on the server would fix it.
+- **The model is a detector** (finds each eye and says open/closed), not a classifier, so there is no face-crop step,
+  no `TRAIN_RGB` / `SCALE` / `MEAN` settings, and no `debug_eye*.jpg`. Class names are read from the model.
+- A lost detection for under 0.5 s doesn't restart the 1.5 s closed timer (`GAP`).
+- Alert photos go to `snapshots/` instead of the working folder.
+- Passwords and the model path come from `.env` instead of being edited into the code.
+- The camera format is `RGB888`, which gives OpenCV-ordered (BGR) arrays on Picamera2.
+- If the broker is down, it keeps running and reconnects by itself.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `eyes_uplink.py` | the program: poll, camera, send |
-| `eyes_monitor.py` | model + timing rules (`Yolo`, `SleepTimer`, `Camera`); also runs alone: `python3 eyes_monitor.py [source] [out.mp4]` prints labels and saves `snapshots/` |
-| `models/eyes.onnx` | the trained model (YOLO26n, classes `close_eyes`, `open_eyes`) |
+| `eye_monitor.py` | the program: camera, drowsiness rules, MQTT |
+| `eyes_model.py` | ONNX reader (`Yolo`) and camera source (`Camera`) |
+| `models/eyes.onnx` | trained model (YOLO26n, classes `close_eyes`, `open_eyes`) |
 | `setup.sh`, `.env.example`, `requirements.txt` | install and config |
-| `test_uplink.py`, `test_timer.py` | tests, no camera or server needed: `python3 test_uplink.py` |
-| `docs/` | design and plan |
+| `test_eye_monitor.py` | tests, no camera or broker needed |
+| `requirements-dev.txt` | for running the tests on a PC |
+| `docs/` | earlier design (HTTP version, superseded) |
 
 ## Tests
 
 ```bash
-.venv/bin/python test_timer.py && .venv/bin/python test_uplink.py
+pip install -r requirements-dev.txt     # on a PC; on the Pi the apt packages are enough
+python3 test_eye_monitor.py
 ```
 
-**Tested on a PC:** all unit tests; the whole loop against the real server (`IOT-final-project-server`) with the real
-model on a video of open → closed → open eyes (server saw `level` 0 → 2 → 0; nothing sent after the session ended).
-**Not tested:** the Pi camera, speed on the Pi, `setup.sh` / the systemd service on a real Pi.
+**Tested on a PC:** all rules (22 tests, fake model and fake MQTT publish); the real model on dataset photos
+(open → `open`, closed → `closed`) and on a video of open → closed → open eyes (messages `open`, `closed`,
+`drowsy: true`, `open`); starting without a broker doesn't crash.
+**Not tested:** a real Mosquitto broker with `monitor.py` / `uploader.py`, the Pi camera, speed on the Pi,
+`setup.sh` and the service on a real Pi.
 
 ## Licences
 

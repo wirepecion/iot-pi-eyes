@@ -1,5 +1,6 @@
-# Raspberry Pi (64-bit OS). No torch, no ultralytics needed here.
-# Camera: sudo apt install python3-picamera2   (use: python3 -m venv --system-site-packages ...)
+# Raspberry Pi 5, 64-bit OS. opencv and the camera come from apt (setup.sh installs them):
+#   sudo apt install python3-opencv python3-picamera2
+paho-mqtt
 onnxruntime
-opencv-python-headless
-numpy
+numpy<2
+requests          # for uploader.py, which shares this virtualenv

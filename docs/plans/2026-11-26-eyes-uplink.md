@@ -1,5 +1,7 @@
 # Eyes Uplink Implementation Plan
 
+> **Superseded** by `project-instruction.md`: the project moved to MQTT (`pi/eyes`) with `eye_monitor.py`; this HTTP / focus-session version was removed from the repo (see git history, commit 1714a0f).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Pi script that, only while a focus session runs, watches the camera with `eyes.onnx` and writes the result into the server's `state`/`level`.

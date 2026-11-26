@@ -1,5 +1,7 @@
 # Eyes uplink: send eye state to the server during a focus session (short design)
 
+> **Superseded** by `project-instruction.md`: the project moved to MQTT (`pi/eyes`) with `eye_monitor.py`; this HTTP / focus-session version was removed from the repo (see git history, commit 1714a0f).
+
 ## Intent
 While a focus session runs, the Pi watches the user's eyes with `models/eyes.onnx` and reports
 FOCUS / SLEEP / NO_EYES to the Smart Desk Box server, so the web app can show it. Outside a session

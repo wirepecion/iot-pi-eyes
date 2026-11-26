@@ -1,0 +1,3 @@
+# Running the tests on a PC (no apt packages there)
+-r requirements.txt
+opencv-python-headless

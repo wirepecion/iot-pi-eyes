@@ -16,7 +16,7 @@ class Yolo:
     """Runs an Ultralytics-exported YOLO .onnx. Handles the classic (1, 4+classes, N) output
     and the end-to-end (1, K, 6) output. Class names are read from the model file itself."""
 
-    def __init__(self, path, iou=0.5, threads=3):
+    def __init__(self, path, iou=0.5, threads=4):
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
